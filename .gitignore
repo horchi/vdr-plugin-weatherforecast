@@ -1,8 +1,13 @@
 .dependencies
 *.o
+*.d
 *.so
+*.a
 *.orig
 *.rej
 *.mo
 *.pot
 *.tgz
+*~
+.#*
+po/*.po.new

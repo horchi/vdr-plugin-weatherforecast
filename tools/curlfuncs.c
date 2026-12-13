@@ -49,10 +49,6 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 using namespace std;
 
-// Local function prototypes
-int CurlDoPost(const char *url, string *sOutput, const string &sReferer,
-	       struct curl_httppost *formpost, struct curl_slist *headerlist);
-
 namespace curlfuncs {
   string sBuf;
   bool bInitialized = false;
@@ -133,83 +129,6 @@ int CurlGetUrlFile(const char *url, const char *filename, const string &sReferer
   curl_easy_setopt(curlfuncs::curl, CURLOPT_WRITEDATA, NULL);     // Set option back to default (string)
   fclose(fp);
   return nRet;
-}
-
-int CurlPostUrl(const char *url, const string &sPost, string *sOutput, const string &sReferer)
-{
-  InitCurlLibraryIfNeeded();
-
-  int retval = 1;
-  string::size_type nStart = 0, nEnd, nPos;
-  string sTmp, sName, sValue;
-  struct curl_httppost *formpost=NULL;
-  struct curl_httppost *lastptr=NULL;
-  struct curl_slist *headerlist=NULL;
-
-  // Add the POST variables here
-  while ((nEnd = sPost.find("##", nStart)) != string::npos) {
-    sTmp = sPost.substr(nStart, nEnd - nStart);
-    if ((nPos = sTmp.find("=")) == string::npos)
-      return 0;
-    sName = sTmp.substr(0, nPos);
-    sValue = sTmp.substr(nPos+1);
-    curl_formadd(&formpost, &lastptr, CURLFORM_COPYNAME, sName.c_str(), CURLFORM_COPYCONTENTS, sValue.c_str(), CURLFORM_END);
-    nStart = nEnd + 2;
-  }
-  sTmp = sPost.substr(nStart);
-  if ((nPos = sTmp.find("=")) == string::npos)
-    return 0;
-  sName = sTmp.substr(0, nPos);
-  sValue = sTmp.substr(nPos+1);
-  curl_formadd(&formpost, &lastptr, CURLFORM_COPYNAME, sName.c_str(), CURLFORM_COPYCONTENTS, sValue.c_str(), CURLFORM_END);
-
-  retval = CurlDoPost(url, sOutput, sReferer, formpost, headerlist);
-
-  curl_formfree(formpost);
-  curl_slist_free_all(headerlist);
-  return retval;
-}
-
-int CurlPostRaw(const char *url, const string &sPost, string *sOutput, const string &sReferer)
-{
-  InitCurlLibraryIfNeeded();
-
-  int retval;
-  struct curl_httppost *formpost=NULL;
-  struct curl_slist *headerlist=NULL;
-
-  curl_easy_setopt(curlfuncs::curl, CURLOPT_POSTFIELDS, sPost.c_str());
-  curl_easy_setopt(curlfuncs::curl, CURLOPT_POSTFIELDSIZE, 0); //FIXME: Should this be the size instead, in case this is binary string?
-
-  retval = CurlDoPost(url, sOutput, sReferer, formpost, headerlist);
-
-  curl_formfree(formpost);
-  curl_slist_free_all(headerlist);
-  return retval;  
-}
-
-int CurlDoPost(const char *url, string *sOutput, const string &sReferer,
-		struct curl_httppost *formpost, struct curl_slist *headerlist) 
-{
-  headerlist = curl_slist_append(headerlist, "Expect:");
-
-  // Now do the form post
-  curl_easy_setopt(curlfuncs::curl, CURLOPT_URL, url);
-  if (sReferer != "")
-    curl_easy_setopt(curlfuncs::curl, CURLOPT_REFERER, sReferer.c_str());
-  curl_easy_setopt(curlfuncs::curl, CURLOPT_HTTPPOST, formpost);
-
-  curl_easy_setopt(curlfuncs::curl, CURLOPT_WRITEDATA, 0); // Set option to write to string
-  curlfuncs::sBuf = "";
-  if (curl_easy_perform(curlfuncs::curl) == 0) {
-    *sOutput = curlfuncs::sBuf;
-    return 1;
-  }
-  else {
-    // We have an error here mate!
-    *sOutput = "";
-    return 0;
-  }
 }
 
 void FreeCurlLibrary(void)

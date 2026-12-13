@@ -132,8 +132,11 @@ I18Npot   = $(PODIR)/$(PLUGIN).pot
 $(I18Npot): $(wildcard *.c)
 	xgettext -C -cTRANSLATORS --no-wrap --no-location -k -ktr -ktrNOOP --package-name=vdr-$(PLUGIN) --package-version=$(VERSION) --msgid-bugs-address='<see README.md>' -o $@ `ls $^`
 
+# update the .po only if more than the POT-Creation-Date changed (keeps git clean)
+
 %.po: $(I18Npot)
-	msgmerge -U --no-wrap --no-location --backup=none -q -N $@ $<
+	msgmerge --no-wrap --no-location -q -N -o $@.new $@ $<
+	@if diff -q -I '^"POT-Creation-Date:' $@ $@.new >/dev/null; then rm -f $@.new; else mv $@.new $@; fi
 	@touch $@
 
 $(I18Nmsgs): $(DESTDIR)$(LOCDIR)/%/LC_MESSAGES/vdr-$(PLUGIN).mo: $(PODIR)/%.mo

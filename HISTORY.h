@@ -1,11 +1,11 @@
 /*
- * -----------------------------------
+ * -------------------------------------------
  * weatherforecast Plugin - Revision History
- * -----------------------------------
+ * -------------------------------------------
  *
  */
 
-#define _VERSION     "0.3.0"
+#define _VERSION     "0.3.1"
 #define VERSION_DATE "13.12.2026"
 
 #ifdef GIT_REV
@@ -15,7 +15,12 @@
 #endif
 
 /*
- * ------------------------------------
+ * --------------------------------------------
+
+2026-12-13: version 0.3.1 (horchi)
+   - change: removed unused deprecated curl POST functions (compiler warnings)
+   - added:  contrib/weatherforecast.conf for /etc/vdr/conf.avail
+   - change: po file only updated if more than the POT-Creation-Date changed, extended .gitignore
 
 2026-12-13: version 0.3.0 - begin of clone (horchi)
    - change: now a clone in the horchi repository (https://github.com/horchi/vdr-plugin-weatherforecast)
@@ -44,5 +49,5 @@
      it is possible to configure individual cache duration
      of forecast
 
- * ------------------------------------
+ * --------------------------------------------
  */

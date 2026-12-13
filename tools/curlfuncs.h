@@ -39,7 +39,5 @@ int CurlGetUrl(const char *url, string *sOutput, const string &sReferer="");
 int CurlGetUrlFile(const char *url, const char *filename, const string &sReferer="");
 void FreeCurlLibrary(void);
 int CurlSetCookieFile(char *filename);
-int CurlPostUrl(const char *url, const string &sPost, string *sOutput, const string &sReferer = "");
-int CurlPostRaw(const char *url, const string &sPost, string *sOutput, const string &sReferer = "");
 char *CurlEscape(const char *url);
 #endif

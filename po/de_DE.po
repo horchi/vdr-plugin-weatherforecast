@@ -5,7 +5,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: vdr-weatherforecast 0.0.1\n"
-"Report-Msgid-Bugs-To: <see README>\n"
+"Report-Msgid-Bugs-To: <see README.md>\n"
 "POT-Creation-Date: 2016-01-04 06:42+0100\n"
 "PO-Revision-Date: 2015-01-12 11:46+0100\n"
 "Last-Translator: Louis Braun <louis.braun@gmx.de>\n"
