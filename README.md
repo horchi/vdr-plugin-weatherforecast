@@ -111,3 +111,39 @@ skins and other plugins are able to achieve weather data from the plugin.
 
 Even if the plugin runs with every skin, best results can be reached by using a
 skindesigner skin which implements the weather plugin templates.
+
+### Forecast service for other plugins
+
+The existing `GetCurrentWeather` service and its data type remain unchanged.
+For new consumers, `Weatherforecast-GetForecast-v1.0` returns a snapshot of
+current weather, the next 48 hours (up to 16 three-hour steps) and the available
+local-day summaries (usually 5 to 6 calendar days, including today).
+The service only reads the existing in-memory data; it does not fetch weather
+or require another API key. Consumers only need the matching `services.h`
+and the normal VDR plugin API, not libSkindesignerAPI.
+
+```cpp
+#include <vdr/plugin.h>
+#include "services.h"
+
+cServiceWeatherForecastV1 weather;
+cPlugin *plugin = cPluginManager::GetPlugin("weatherforecast");
+if (plugin && plugin->Service("Weatherforecast-GetForecast-v1.0", &weather)) {
+    // Check weather.hasCurrent before using weather.current.
+    // weather.hourly and weather.daily may be empty.
+}
+```
+
+A NULL data pointer queries service availability. A true return value means
+that the service is supported, not that data are available. Each call replaces
+the entire caller-owned snapshot, including clearing data that are no longer
+available. Values are copied while holding the forecast lock and remain valid
+after the call. `currentIsForecast` indicates that a forecast step is used in
+place of the current observation. The timestamps are Unix seconds, temperatures
+are Celsius, wind speeds km/h, visibility km, pressure hPa, and probabilities,
+humidity and cloud cover are fractions from 0 to 1. Precipitation is an amount
+in mm for the source period (current observation: last hour; forecast step:
+three hours; daily: available steps for that day). Daily min/max and other daily
+values use the existing aggregation; the first and last days can be partial.
+Descriptions and icon names are the same as those used by the existing plugin.
+The service does not expose the API key or configuration.
