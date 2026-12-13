@@ -156,7 +156,19 @@ bool cPluginWeatherforecast::SetupParse(const char *Name, const char *Value) {
 }
 
 bool cPluginWeatherforecast::Service(const char *Id, void *Data) {
-    if (Data == NULL)
+    if (strcmp(Id, "Weatherforecast-GetForecast-v1.0") == 0) {
+        if (!Data)
+            return true; // service discovery
+        cServiceWeatherForecastV1 *call = static_cast<cServiceWeatherForecastV1 *>(Data);
+        if (!forecastIO) {
+            *call = cServiceWeatherForecastV1();
+            return true;
+        }
+        cThreadLock lock(forecastIO);
+        forecastIO->SetWeatherForecast(call);
+        return true;
+    }
+    if (Data == NULL || !forecastIO)
         return false;
     if (strcmp(Id, "GetCurrentWeather") == 0) {
         cServiceCurrentWeather* call = (cServiceCurrentWeather*) Data;
