@@ -5,7 +5,7 @@
  *
  */
 
-#define _VERSION     "0.3.1"
+#define _VERSION     "0.3.2"
 #define VERSION_DATE "13.12.2026"
 
 #ifdef GIT_REV
@@ -16,6 +16,10 @@
 
 /*
  * --------------------------------------------
+
+2026-12-13: version 0.3.2 (horchi)
+   - added:  service Weatherforecast-GetForecast-v1.0 for other plugins (PR #1 by hotzenplotz5)
+   - added:  sunrise and sunset in the forecast service
 
 2026-12-13: version 0.3.1 (horchi)
    - change: removed unused deprecated curl POST functions (compiler warnings)

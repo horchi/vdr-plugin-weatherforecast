@@ -50,30 +50,32 @@ public:
 // Service ID: "Weatherforecast-GetForecast-v1.0"
 // All values are copies owned by the caller; no dependency on VDR or skins.
 struct cServiceWeatherPointV1 {
-    std::time_t timeStamp = 0; // Unix time in seconds
-    float temperature = 0;   // degrees Celsius
-    float apparentTemperature = 0;
-    float minTemperature = 0;
-    float maxTemperature = 0;
+    std::time_t timeStamp = 0;            // Unix time in seconds
+    float temperature = 0;                // degrees Celsius
+    float apparentTemperature = 0;        // degrees Celsius
+    float minTemperature = 0;             // degrees Celsius
+    float maxTemperature = 0;             // degrees Celsius
     std::string summary;
-    std::string icon;         // existing forecast.io-compatible icon name
-    float precipitationAmount = 0; // mm per source period
-    float precipitationProbability = 0; // 0..1
+    std::string icon;                     // existing forecast.io-compatible icon name
+    float precipitationAmount = 0;        // mm per source period
+    float precipitationProbability = 0;   // 0..1
     std::string precipitationType;
-    float humidity = 0;       // 0..1
-    float windSpeed = 0;      // km/h
-    int windBearing = 0;      // degrees
-    float visibility = 0;    // km
-    float cloudCover = 0;     // 0..1
-    float pressure = 0;      // hPa
+    float humidity = 0;                   // 0..1
+    float windSpeed = 0;                  // km/h
+    int windBearing = 0;                  // degrees
+    float visibility = 0;                 // km
+    float cloudCover = 0;                 // 0..1
+    float pressure = 0;                   // hPa
+    std::time_t sunrise = 0;              // Unix time, only current weather and today, else 0
+    std::time_t sunset = 0;               // Unix time, only current weather and today, else 0
 };
 
 struct cServiceWeatherForecastV1 {
     bool hasCurrent = false;
-    bool currentIsForecast = false; // true if a forecast step substitutes for current weather
+    bool currentIsForecast = false;              // true if a forecast step substitutes for current weather
     cServiceWeatherPointV1 current;
-    std::vector<cServiceWeatherPointV1> hourly; // up to 16 three-hour steps
-    std::vector<cServiceWeatherPointV1> daily;  // available day summaries, including today
+    std::vector<cServiceWeatherPointV1> hourly;  // up to 16 three-hour steps
+    std::vector<cServiceWeatherPointV1> daily;   // available day summaries, including today
 };
 
 #endif //__WEATHERFORECASTSERVICES_H

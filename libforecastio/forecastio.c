@@ -129,6 +129,8 @@ static cServiceWeatherPointV1 CopyWeatherPoint(cForecast *forecast) {
     point.visibility = forecast->GetVisibility();
     point.cloudCover = forecast->GetCloudCover();
     point.pressure = forecast->GetPressure();
+    point.sunrise = forecast->GetSunrise();
+    point.sunset = forecast->GetSunset();
     return point;
 }
 

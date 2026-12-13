@@ -145,5 +145,7 @@ humidity and cloud cover are fractions from 0 to 1. Precipitation is an amount
 in mm for the source period (current observation: last hour; forecast step:
 three hours; daily: available steps for that day). Daily min/max and other daily
 values use the existing aggregation; the first and last days can be partial.
+Sunrise and sunset (Unix seconds) are only set for the current weather and
+today, otherwise 0.
 Descriptions and icon names are the same as those used by the existing plugin.
 The service does not expose the API key or configuration.
