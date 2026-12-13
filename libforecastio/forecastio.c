@@ -3,6 +3,7 @@
 #include <sstream>
 #include <iomanip>
 #include <map>
+#include <utility>
 #include <jansson.h>
 #include "../config.h"
 #include "../tools/curlfuncs.h"
@@ -107,6 +108,47 @@ bool cForecastIO::SetCurrentWeather(cServiceCurrentWeather *call) {
     call->maxTemperature = dailyForecast->GetTemperatureMaxString();
 
     return true;
+}
+
+// Copy native values, not the localized display strings used by the legacy service.
+static cServiceWeatherPointV1 CopyWeatherPoint(cForecast *forecast) {
+    cServiceWeatherPointV1 point;
+    point.timeStamp = forecast->GetTime();
+    point.temperature = forecast->GetTemperature();
+    point.apparentTemperature = forecast->GetApparentTemperature();
+    point.minTemperature = forecast->GetTemperatureMin();
+    point.maxTemperature = forecast->GetTemperatureMax();
+    point.summary = forecast->GetSummary();
+    point.icon = forecast->GetIcon();
+    point.precipitationAmount = forecast->GetPrecipIntensity();
+    point.precipitationProbability = forecast->GetPrecipProbability();
+    point.precipitationType = forecast->GetPercipType();
+    point.humidity = forecast->GetHumidity();
+    point.windSpeed = forecast->GetWindSpeed();
+    point.windBearing = forecast->GetWindBearing();
+    point.visibility = forecast->GetVisibility();
+    point.cloudCover = forecast->GetCloudCover();
+    point.pressure = forecast->GetPressure();
+    return point;
+}
+
+void cForecastIO::SetWeatherForecast(cServiceWeatherForecastV1 *call) {
+    cServiceWeatherForecastV1 snapshot;
+    cForecast *forecast = GetCurrentForecast();
+    if (forecast) {
+        snapshot.hasCurrent = true;
+        snapshot.currentIsForecast = forecast != current;
+        snapshot.current = CopyWeatherPoint(forecast);
+    }
+    if (hourly) {
+        for (cForecast *step = hourly->GetFirstHourly(); step; step = hourly->GetNext())
+            snapshot.hourly.push_back(CopyWeatherPoint(step));
+    }
+    if (daily) {
+        for (cForecast *day = daily->GetFirstDaily(); day; day = daily->GetNext())
+            snapshot.daily.push_back(CopyWeatherPoint(day));
+    }
+    *call = std::move(snapshot);
 }
 
 /*****************************************************************
