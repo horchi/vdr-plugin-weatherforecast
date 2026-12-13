@@ -14,12 +14,12 @@
 #include "libforecastio/locator.h"
 #include "weatherosd.h"
 #include "services.h"
+#include "HISTORY.h"
 
 //***************************************************************************
 // Constants
 //***************************************************************************
-static const char *VERSION        = "0.2.0";
-static const char *DESCRIPTION    = "Weatherforecast based on forecast.io";
+static const char *DESCRIPTION    = "Weatherforecast based on OpenWeatherMap";
 
 //***************************************************************************
 // Globals

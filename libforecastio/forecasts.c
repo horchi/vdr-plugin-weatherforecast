@@ -1,8 +1,5 @@
 #include <vdr/plugin.h>
 #include <string>
-#include <sstream>
-#include <jansson.h>
-#include "../tools/jsonhelpers.h"
 #include "forecasts.h"
 
 using namespace std;
@@ -11,41 +8,23 @@ cForecasts::cForecasts(void) {
     type = ftUnknownForecast;
     summary = "";
     icon = "";
-    numDataPoints = 0;
     dataPointPointer = 0;
-    dataPoints = NULL;
+    dataPointEnd = 0;
+    maxHourly = 0;
 }
 
 cForecasts::~cForecasts() {
-    if (dataPoints && numDataPoints > 0) {
-        for (int i=0; i<numDataPoints; i++) {
-            if (dataPoints[i])
-                delete dataPoints[i];
-        }
-        delete[] dataPoints;
-    }
+    for (auto dataPoint : dataPoints)
+        delete dataPoint;
 }
 
-void cForecasts::SetForecast(json_t *forecast) {
-    
-    summary = JsonGetString(forecast, "summary");
-    icon = JsonGetString(forecast, "icon");
-
-    json_t *data = json_object_get(forecast, "data");
-    if ( !json_is_array(data) ) {
-        return;
+void cForecasts::Add(cForecast *forecast) {
+    forecast->SetForecastType(type);
+    if (dataPoints.empty()) {
+        summary = forecast->GetSummary();
+        icon = forecast->GetIcon();
     }
-    numDataPoints = json_array_size(data);
-
-    dataPoints = new cForecast*[numDataPoints];
-
-    for (int i = 0; i < numDataPoints; i++) {
-        json_t *jDataPoint = json_array_get(data, i);
-        cForecast *dataPoint = new cForecast();
-        dataPoint->SetForecast(jDataPoint);
-        dataPoint->SetForecastType(type);
-        dataPoints[i] = dataPoint;
-    }
+    dataPoints.push_back(forecast);
 }
 
 int cForecasts::NumHourly(void) {
@@ -69,31 +48,28 @@ int cForecasts::NumDaily(void) {
 }
 
 cForecast *cForecasts::GetForecast(int dataPoint) {
-    if (!dataPoints)
-        return NULL;
-    if (dataPoint < 0 || dataPoint >= numDataPoints)
+    if (dataPoint < 0 || dataPoint >= (int)dataPoints.size())
         return NULL;
     return dataPoints[dataPoint];
 }
 
 cForecast *cForecasts::GetCurrent(void) {
-    if (!dataPoints)
-        return NULL;
     time_t now = time(0);
-    for (int i=0; i<numDataPoints; i++) {
-        if (dataPoints[i] && dataPoints[i]->TimeMatch(now))
-            return dataPoints[i];
+    for (auto dataPoint : dataPoints) {
+        if (dataPoint->NotPast(now))
+            return dataPoint;
     }
     return NULL;
 }
 
 cForecast *cForecasts::GetFirstHourly(void) {
-    if (!dataPoints)
-        return NULL;
     time_t now = time(0);
-    for (int i=0; i<numDataPoints; i++) {
-        if (dataPoints[i] && dataPoints[i]->TimeMatch(now)) {
+    for (int i = 0; i < (int)dataPoints.size(); i++) {
+        if (dataPoints[i]->NotPast(now)) {
             dataPointPointer = i;
+            dataPointEnd = dataPoints.size();
+            if (maxHourly > 0 && i + maxHourly < dataPointEnd)
+                dataPointEnd = i + maxHourly;
             return dataPoints[dataPointPointer];
         }
     }
@@ -101,25 +77,21 @@ cForecast *cForecasts::GetFirstHourly(void) {
 }
 
 cForecast *cForecasts::GetFirstDaily(void) {
-    if (!dataPoints)
-        return NULL;
     time_t now = time(0);
-    for (int i=0; i<numDataPoints; i++) {
-        if (dataPoints[i] && dataPoints[i]->DayMatch(now)) {
+    for (int i = 0; i < (int)dataPoints.size(); i++) {
+        if (dataPoints[i]->DayMatch(now)) {
             dataPointPointer = i;
+            dataPointEnd = dataPoints.size();
             return dataPoints[dataPointPointer];
         }
     }
-    return NULL;    
+    return NULL;
 }
 
-
 cForecast *cForecasts::GetNext(void) {
-    if (!dataPoints)
-        return NULL;
     dataPointPointer++;
-    if (dataPointPointer < numDataPoints) {
-        return dataPoints[dataPointPointer];        
+    if (dataPointPointer < dataPointEnd && dataPointPointer < (int)dataPoints.size()) {
+        return dataPoints[dataPointPointer];
     }
     dataPointPointer = 0;
     return NULL;
@@ -127,13 +99,13 @@ cForecast *cForecasts::GetNext(void) {
 
 void cForecasts::Debug(void) {
     if (type == ftHourly) {
-        dsyslog("weatherforecast: 48 hour forecast");
+        dsyslog("weatherforecast: 3 hour steps forecast");
     } else if (type == ftDaily) {
-        dsyslog("weatherforecast: 7 day forecast");
+        dsyslog("weatherforecast: daily forecast");
     } 
     dsyslog("weatherforecast: summary: \"%s\"", summary.c_str());
     dsyslog("weatherforecast: icon: \"%s\"", icon.c_str());
-    for (int i = 0; i < numDataPoints; i++) {
+    for (int i = 0; i < (int)dataPoints.size(); i++) {
         dsyslog("weatherforecast: ------------ %s %d -----------", (type == ftHourly)?"Hour":"Day", i);
         dataPoints[i]->Debug();
     }

@@ -2,6 +2,7 @@
 #define __FORECAST_H
 
 #include <string>
+#include <vector>
 #include <jansson.h>
 
 using namespace std;
@@ -17,6 +18,7 @@ class cForecast {
 private:
     eForecastType type;
     time_t forecastTime;
+    int period;                 // seconds covered by this forecast (current, 3h step, day)
     string summary;
     string icon;
     time_t sunriseTime;
@@ -44,9 +46,12 @@ private:
 public:
     cForecast(void);
     virtual ~cForecast(void);
-    void SetForecast(json_t *forecast);
+    void SetOwmForecast(json_t *owm, int period);
+    void SetOwmDaily(time_t dayStart, const vector<cForecast*> &steps, cForecast *current = NULL);
     void SetForecastType(eForecastType type) { this->type = type; };
+    void SetPrecipProbability(float probability) { precipProbability = probability; };
     bool TimeMatch(time_t compare);
+    bool NotPast(time_t compare);
     bool DayMatch(time_t compare);
     void Debug(bool verbose = false);
     //Getter Functions for native access to data
@@ -99,4 +104,4 @@ public:
 };
 
 
-#endif //__FORECASTIO_H
+#endif //__FORECAST_H

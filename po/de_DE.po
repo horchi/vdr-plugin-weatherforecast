@@ -24,11 +24,11 @@ msgstr "Latitude"
 msgid "Longitude"
 msgstr "Longitude"
 
-msgid "API Key"
-msgstr ""
+msgid "OpenWeatherMap API Key"
+msgstr "OpenWeatherMap API Key"
 
-msgid "Update Frequency in hours"
-msgstr "Update Frequenz in Stunden"
+msgid "Update Interval [min]"
+msgstr "Aktualisierungsintervall [min]"
 
 msgid "WeatherForecast"
 msgstr "Wetter"
@@ -42,14 +42,14 @@ msgstr "Aktuelles Wetter"
 msgid "Next 48 Hours"
 msgstr "Die nächsten 48 Stunden"
 
-msgid "Next 7 Days"
-msgstr "Nächste 7 Tage"
+msgid "Next 5 Days"
+msgstr "Nächste 5 Tage"
 
 msgid "Weather for"
 msgstr "Wetter für"
 
 msgid "Current Temperature"
-msgstr "Aktuelles Wetter"
+msgstr "Aktuelle Temperatur"
 
 msgid "Apparent Temperature"
 msgstr "Gefühlte Temperatur"
@@ -64,7 +64,7 @@ msgid "Precipitation Probability"
 msgstr "Niederschlagswahrscheinlichkeit"
 
 msgid "Precipitation Intensity"
-msgstr "Regenintensität"
+msgstr "Niederschlagsmenge"
 
 msgid "Humidity"
 msgstr "Luftfeuchtigkeit"
@@ -84,9 +84,6 @@ msgstr "Bewölkung"
 msgid "Pressure"
 msgstr "Luftdruck"
 
-msgid "Ozone"
-msgstr "Ozon"
-
 msgid "Weather in the next 48 Hours"
 msgstr "Wetter in den nächsten 48 Stunden"
 
@@ -102,8 +99,8 @@ msgstr "Stärke"
 msgid "Wind"
 msgstr "Wind"
 
-msgid "Weather the next 7 days"
-msgstr "Wetter in den nächsten 7 Tagen"
+msgid "Weather the next 5 days"
+msgstr "Wetter in den nächsten 5 Tagen"
 
 msgid "Minimum Temperature"
 msgstr "Minimale Temperatur"

@@ -1,6 +1,8 @@
 #include <vdr/plugin.h>
 #include <string>
 #include <sstream>
+#include <iomanip>
+#include <map>
 #include <jansson.h>
 #include "../config.h"
 #include "../tools/curlfuncs.h"
@@ -10,19 +12,27 @@
 using namespace std;
 extern cWeatherforecastConfig weatherConfig;
 
+//***************************************************************************
+// OpenWeatherMap (free API Key: https://openweathermap.org/price)
+//   /data/2.5/weather   current weather
+//   /data/2.5/forecast  5 days in 3 hour steps (https://openweathermap.org/forecast5)
+// both responses are cached together as {"weather":{...},"forecast":{...}}
+//***************************************************************************
+
+static const int stepPeriod = 3 * 3600;          // period of the forecast steps
+static const int currentPeriod = 2 * 3600;       // current weather is valid +/- 1h
+
 cForecastIO::cForecastIO(string cacheDir) {
     forecastFile = *cString::sprintf("%s/%s", cacheDir.c_str(), "weather.json");
-    cacheDurationDefault = 60 * 60 * weatherConfig.hoursToUpdate;
-    apiKey = "9830052ef63efbec84ec0639e9a205d2";
     string osdLanguage = Setup.OSDLanguage;
     language = osdLanguage.substr(0,2);
-    unit = "si";
-    baseURL = "https://api.forecast.io/forecast";
-    latitude = weatherConfig.lat;
-    longitude = weatherConfig.lon;
+    if (language.empty())
+        language = "en";
+    baseURL = "https://api.openweathermap.org/data/2.5";
     current = NULL;
     hourly = NULL;
     daily = NULL;
+    loopActive = false;
 }
 
 cForecastIO::~cForecastIO() {
@@ -39,14 +49,16 @@ void cForecastIO::Action(void) {
     while (loopActive && Running()) {
         waitCondition.TimedWait(waitMutex, 1000 * 60);
         if (!loopActive)
-            return;
-        if (!CacheFileValid()) {
+            break;
+        if (weatherConfig.changed || !CacheFileValid()) {
+            weatherConfig.changed = false;
             ReadForecast();
-        } 
+        }
     }
+    waitMutex.Unlock();
 }
 
-void cForecastIO::Stop() { 
+void cForecastIO::Stop() {
     loopActive = false;
     waitCondition.Broadcast();
     Cancel(1);
@@ -87,7 +99,7 @@ bool cForecastIO::SetCurrentWeather(cServiceCurrentWeather *call) {
     call->pressure = currentForecast->GetPressureString();
     call->ozone = currentForecast->GetOzoneString();
 
-    cForecast *dailyForecast = daily->GetFirstDaily();
+    cForecast *dailyForecast = daily ? daily->GetFirstDaily() : NULL;
     if (!dailyForecast)
         return true;
 
@@ -116,37 +128,20 @@ void cForecastIO::Clear(void) {
     }
 }
 
-bool cForecastIO::CheckUserApiKey(void) {
-    if (weatherConfig.userApiKey.size() == 0)
-        return false;
-    if (weatherConfig.userApiKey.compare(apiKey) == 0) {
-        return false;
-    }
-    return true;
-}
-
-int cForecastIO::CalculateCachDuration(void) {
-    if (!CheckUserApiKey())
-        return cacheDurationDefault;
-    if (weatherConfig.userHoursToUpdate > 0 && weatherConfig.userHoursToUpdate <= 24) {
-        return weatherConfig.userHoursToUpdate * 60 * 60;
-    }
-    return cacheDurationDefault;    
-}
-
 bool cForecastIO::CacheFileValid(void) {
     if (!FileExists(forecastFile)) {
         dsyslog("weatherforecast: no cached forecast available");
         return false;
     }
-    int cacheDuration = CalculateCachDuration();
+    int interval = weatherConfig.updateInterval;
+    if (interval < 10)
+        interval = 10;
+    int cacheDuration = interval * 60;
     time_t fileCreation = FileCreationTime(forecastFile);
     time_t now = time(0);
     int age = now - fileCreation;
-    int ageHours = age / 3600;
-    int ageMinutes = (age%3600) / 60;
     if (age > cacheDuration) {
-        dsyslog("weatherforecast: cached forecast is outdated (age %dh %dmin, cache duration %dh)", ageHours, ageMinutes, cacheDuration / 3600);
+        dsyslog("weatherforecast: cached forecast is outdated (age %dh %dmin, cache duration %dmin)", age / 3600, (age % 3600) / 60, interval);
         return false;
     }
     return true;
@@ -155,23 +150,24 @@ bool cForecastIO::CacheFileValid(void) {
 void cForecastIO::ReadForecastInitial(void) {
     string forecastJson = "";
     if (!CacheFileValid()) {
-        //get new from forecast.io
-        dsyslog("weatherforecast: fetching forecast newly from forecast.io");
+        dsyslog("weatherforecast: fetching forecast newly from openweathermap");
         forecastJson = FetchOnlineForecast();
-        WriteIntoFile(forecastFile, forecastJson);
-    } else {
-        //using cached data
+        if (forecastJson.size() > 0)
+            WriteIntoFile(forecastFile, forecastJson);
+    }
+    if (forecastJson.empty() && FileExists(forecastFile)) {
         dsyslog("weatherforecast: using cached forecast");
         forecastJson = ReadFromFile(forecastFile);
     }
+    Lock();
+    Clear();
     ParseForecast(forecastJson);
-
+    Unlock();
 }
 
 void cForecastIO::ReadForecast(void) {
-    dsyslog("weatherforecast: updating forecast from forecast.io");
-    string forecastJson = "";
-    forecastJson = FetchOnlineForecast();
+    dsyslog("weatherforecast: updating forecast from openweathermap");
+    string forecastJson = FetchOnlineForecast();
     if (forecastJson.size() > 0) {
         WriteIntoFile(forecastFile, forecastJson);
         Lock();
@@ -181,61 +177,137 @@ void cForecastIO::ReadForecast(void) {
     }
 }
 
-string cForecastIO::FetchOnlineForecast(void) {
-    string myApiKey = apiKey;
-    if (CheckUserApiKey())
-        myApiKey = weatherConfig.userApiKey;
+// request one endpoint, returns the JSON or "" on error
+
+string cForecastIO::FetchUrl(const string &endpoint) {
     stringstream url;
-    url << baseURL << "/" << myApiKey;
-    url << "/" << latitude << "," << longitude;
-    url << "?lang=" << language << "&units=" << unit;
-    string outputForecastIO;
-    esyslog("weatherforecast: calling URL %s", url.str().c_str());
-    CurlGetUrl(url.str().c_str(), &outputForecastIO);
-    return outputForecastIO;
+    url.imbue(locale::classic());
+    url << fixed << setprecision(4);
+    url << baseURL << "/" << endpoint;
+    url << "?lat=" << weatherConfig.lat << "&lon=" << weatherConfig.lon;
+    url << "&units=metric&lang=" << language;
+    dsyslog("weatherforecast: calling URL %s&appid=...", url.str().c_str());
+    url << "&appid=" << weatherConfig.userApiKey;
+
+    string output;
+    if (!CurlGetUrl(url.str().c_str(), &output) || output.empty()) {
+        esyslog("weatherforecast: requesting '%s' from openweathermap failed", endpoint.c_str());
+        return "";
+    }
+
+    // on error OWM answers e.g. {"cod":401, "message": "Invalid API key. ..."}
+
+    json_error_t error;
+    json_t *root = json_loads(output.c_str(), 0, &error);
+    if (!json_is_object(root)) {
+        esyslog("weatherforecast: got invalid JSON for '%s' from openweathermap", endpoint.c_str());
+        json_decref(root);
+        return "";
+    }
+    json_t *cod = json_object_get(root, "cod");
+    int code = json_is_integer(cod) ? json_integer_value(cod) : json_is_string(cod) ? atoi(json_string_value(cod)) : 200;
+    if (code != 200) {
+        json_t *message = json_object_get(root, "message");
+        esyslog("weatherforecast: openweathermap '%s' failed with %d: %s", endpoint.c_str(), code,
+                json_is_string(message) ? json_string_value(message) : "");
+        json_decref(root);
+        return "";
+    }
+    json_decref(root);
+    return output;
+}
+
+string cForecastIO::FetchOnlineForecast(void) {
+    if (weatherConfig.userApiKey.empty()) {
+        esyslog("weatherforecast: no OpenWeatherMap API key configured, see plugin setup");
+        return "";
+    }
+    if (weatherConfig.lat == 0.0 && weatherConfig.lon == 0.0) {
+        esyslog("weatherforecast: no location configured, see plugin setup");
+        return "";
+    }
+    string weather = FetchUrl("weather");
+    if (weather.empty())
+        return "";
+    string forecast = FetchUrl("forecast");
+    if (forecast.empty())
+        return "";
+    return "{\"weather\":" + weather + ",\"forecast\":" + forecast + "}";
 }
 
 bool cForecastIO::ParseForecast(string &jsonForecast) {
-    json_t *root;
+    if (jsonForecast.empty())
+        return false;
+
     json_error_t error;
-
-    root = json_loads(jsonForecast.c_str(), 0, &error);
-    if ( !root ) {
-        return false;
-    }
-    if ( !json_is_object(root) ) {
+    json_t *root = json_loads(jsonForecast.c_str(), 0, &error);
+    if (!json_is_object(root)) {
+        esyslog("weatherforecast: cached forecast is invalid");
+        json_decref(root);
         return false;
     }
 
-    //reading current weather
-    json_t *currentWeather = json_object_get(root, "currently");
-    if (!json_is_object(currentWeather)) {
-        return false;
+    //current weather
+    json_t *currentWeather = json_object_get(root, "weather");
+    if (json_is_object(currentWeather)) {
+        current = new cForecast();
+        current->SetForecastType(ftCurrent);
+        current->SetOwmForecast(currentWeather, currentPeriod);
     }
-    current = new cForecast();
-    current->SetForecastType(ftCurrent);
-    current->SetForecast(currentWeather);
-    //current->Debug();
 
-    //reading 48 hour forecast
-    json_t *hourlyWeather = json_object_get(root, "hourly");
-    if (!json_is_object(hourlyWeather)) {
+    //3 hour steps
+    json_t *list = json_object_get(json_object_get(root, "forecast"), "list");
+    if (!json_is_array(list)) {
+        json_decref(root);
         return false;
     }
     hourly = new cForecasts();
     hourly->SetForecastType(ftHourly);
-    hourly->SetForecast(hourlyWeather);
-    //hourly->Debug();
-
-    //reading 7 day forecast
-    json_t *dailyWeather = json_object_get(root, "daily");
-    if (!json_is_object(dailyWeather)) {
-        return false;
+    hourly->SetMaxHourly(48 * 3600 / stepPeriod);
+    size_t index;
+    json_t *jStep;
+    json_array_foreach(list, index, jStep) {
+        cForecast *step = new cForecast();
+        step->SetOwmForecast(jStep, stepPeriod);
+        hourly->Add(step);
     }
+
+    //the current weather has no probability of precipitation, take it from its step
+    if (current) {
+        for (auto step : hourly->GetDataPoints()) {
+            if (step->NotPast(current->GetTime())) {
+                current->SetPrecipProbability(step->GetPrecipProbability());
+                break;
+            }
+        }
+    }
+
+    //days, summarized from the steps of each (local) day, late in the evening
+    //today may have no step left, then today is the current weather only
+    auto dayStart = [](time_t t) {
+        struct tm tm;
+        localtime_r(&t, &tm);
+        tm.tm_hour = tm.tm_min = tm.tm_sec = 0;
+        tm.tm_isdst = -1;
+        return mktime(&tm);
+    };
+    map<time_t, vector<cForecast*>> days;
+    for (auto step : hourly->GetDataPoints())
+        days[dayStart(step->GetTime())].push_back(step);
+    time_t today = current ? dayStart(current->GetTime()) : 0;
+    if (current && days.find(today) == days.end())
+        days[today].push_back(current);
+
     daily = new cForecasts();
     daily->SetForecastType(ftDaily);
-    daily->SetForecast(dailyWeather);
-    //daily->Debug();
+    for (auto &day : days) {
+        if (day.first < today)
+            continue;
+        cForecast *dayForecast = new cForecast();
+        dayForecast->SetOwmDaily(day.first, day.second, day.first == today ? current : NULL);
+        daily->Add(dayForecast);
+    }
 
+    json_decref(root);
     return true;
 }

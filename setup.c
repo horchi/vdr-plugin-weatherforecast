@@ -8,7 +8,7 @@ cWeatherforecastSetup::cWeatherforecastSetup() {
     strn0cpy(lat, strLat.c_str(), sizeof(lat));
     strn0cpy(lon, strLon.c_str(), sizeof(lon));
     strn0cpy(userApiKey, weatherConfig.userApiKey.c_str(), sizeof(userApiKey));
-    userHoursToUpdate = weatherConfig.userHoursToUpdate;
+    updateInterval = weatherConfig.updateInterval;
     Setup();
 }
 
@@ -23,11 +23,8 @@ void cWeatherforecastSetup::Setup(void) {
     Add(new cMenuEditStrItem(tr("City"), city, sizeof(city), trVDR(FileNameChars)));
     Add(new cMenuEditStrItem(tr("Latitude"), lat, sizeof(lat), trVDR(FileNameChars)));
     Add(new cMenuEditStrItem(tr("Longitude"), lon, sizeof(lon), trVDR(FileNameChars)));
-    Add(new cMenuEditStrItem(tr("API Key"), userApiKey, sizeof(userApiKey), trVDR(FileNameChars)));
-
-    if (strlen(userApiKey) > 0) {
-        Add(new cMenuEditIntItem(tr("Update Frequency in hours"), &userHoursToUpdate, 1, 24));
-    }
+    Add(new cMenuEditStrItem(tr("OpenWeatherMap API Key"), userApiKey, sizeof(userApiKey), trVDR(FileNameChars)));
+    Add(new cMenuEditIntItem(tr("Update Interval [min]"), &updateInterval, 10, 1440));
 
     SetCurrent(Get(current));
     Display();
@@ -43,11 +40,14 @@ void cWeatherforecastSetup::Store(void) {
     SetupStore("lat", lat);
     SetupStore("lon", lon);
     SetupStore("userapikey", userApiKey);
-    SetupStore("updatefreq", userHoursToUpdate);
+    SetupStore("updateinterval", updateInterval);
+
+    if (weatherConfig.lat != atod(lat) || weatherConfig.lon != atod(lon) || weatherConfig.userApiKey != userApiKey)
+        weatherConfig.changed = true;
 
     weatherConfig.city = city;
     weatherConfig.lat = atod(lat);
     weatherConfig.lon = atod(lon);
     weatherConfig.userApiKey = userApiKey;
-    weatherConfig.userHoursToUpdate = userHoursToUpdate;
+    weatherConfig.updateInterval = updateInterval;
 }

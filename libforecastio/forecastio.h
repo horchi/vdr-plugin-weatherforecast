@@ -11,22 +11,16 @@ using namespace std;
 class cForecastIO : public cThread {
 private:
     string forecastFile;
-    int cacheDurationDefault;
-    string apiKey;
     string language;
-    string unit;
     string baseURL;
-    double latitude;
-    double longitude;
     cForecast *current;
     cForecasts *hourly;
     cForecasts *daily;
     bool loopActive;
     cCondVar waitCondition;
     cMutex waitMutex;
-    bool CheckUserApiKey(void);
-    int CalculateCachDuration(void);
     bool CacheFileValid(void);
+    string FetchUrl(const string &endpoint);
     string FetchOnlineForecast(void);
     bool ParseForecast(string &jsonForecast);
     void Action(void);

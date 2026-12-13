@@ -12,11 +12,11 @@ public:
     cWeatherforecastConfig();
     ~cWeatherforecastConfig();
     bool SetupParse(const char *Name, const char *Value);
-    int hoursToUpdate;
-    int userHoursToUpdate;
+    int updateInterval;         // minutes
     string city;
     float lat;
     float lon;
     string userApiKey;
+    bool changed;               // location or API key changed in setup -> fetch again
 };
 #endif //__WEATHERFORECAST_CONFIG_H

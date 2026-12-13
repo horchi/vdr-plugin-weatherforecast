@@ -1,8 +1,8 @@
 #include <vdr/plugin.h>
 #include <string>
 #include <sstream>
+#include <cstdlib>
 #include <jansson.h>
-#include "../tools/jsonhelpers.h"
 #include "forecast.h"
 
 using namespace std;
@@ -10,6 +10,7 @@ using namespace std;
 cForecast::cForecast(void) {
     type = ftUnknownForecast;
     forecastTime = 0;
+    period = 3600;
     summary = "";
     icon = "";
     sunriseTime = 0;
@@ -36,42 +37,219 @@ cForecast::cForecast(void) {
 cForecast::~cForecast() {
 }
 
-void cForecast::SetForecast(json_t *forecast) {
-    forecastTime = JsonGetInteger(forecast, "time");
-    summary = JsonGetString(forecast, "summary");
-    icon = JsonGetString(forecast, "icon");
-    sunriseTime = JsonGetInteger(forecast, "sunriseTime");
-    sunsetTime = JsonGetInteger(forecast, "sunsetTime");
-    moonPhase = JsonGetFloat(forecast, "moonPhase");
-    precipIntensity = JsonGetFloat(forecast, "precipIntensity");
-    precipProbability = JsonGetFloat(forecast, "precipProbability");
-    percipType = JsonGetString(forecast, "percipType");
-    temperature = JsonGetFloat(forecast, "temperature");
-    apparentTemperature = JsonGetFloat(forecast, "apparentTemperature");
-    temperatureMin = JsonGetFloat(forecast, "temperatureMin");
-    temperatureMinTime = JsonGetInteger(forecast, "temperatureMinTime");
-    temperatureMax = JsonGetFloat(forecast, "temperatureMax");
-    temperatureMaxTime = JsonGetInteger(forecast, "temperatureMaxTime");
-    humidity = JsonGetFloat(forecast, "humidity");
-    windSpeed = JsonGetFloat(forecast, "windSpeed");
-    windBearing = JsonGetInteger(forecast, "windBearing");
-    visibility = JsonGetFloat(forecast, "visibility");
-    cloudCover = JsonGetFloat(forecast, "cloudCover");
-    pressure = JsonGetFloat(forecast, "pressure");
-    ozone = JsonGetFloat(forecast, "ozone");
+//***************************************************************************
+// OpenWeatherMap helpers
+//***************************************************************************
+
+static json_t *JsonPath(json_t *jNode, const char *path) {
+    // 'main/temp' or 'weather[0]/icon'
+    string sPath = path;
+    size_t pos = 0;
+    while (jNode && pos <= sPath.size()) {
+        size_t next = sPath.find('/', pos);
+        string part = sPath.substr(pos, next == string::npos ? string::npos : next - pos);
+        int index = -1;
+        size_t bracket = part.find('[');
+        if (bracket != string::npos) {
+            index = atoi(part.c_str() + bracket + 1);
+            part = part.substr(0, bracket);
+        }
+        jNode = json_object_get(jNode, part.c_str());
+        if (index >= 0)
+            jNode = json_is_array(jNode) ? json_array_get(jNode, index) : NULL;
+        if (next == string::npos)
+            break;
+        pos = next + 1;
+    }
+    return jNode;
+}
+
+static double OwmFloat(json_t *jNode, const char *path, double def = 0.0) {
+    json_t *jValue = JsonPath(jNode, path);
+    if (json_is_number(jValue))
+        return json_number_value(jValue);
+    return def;
+}
+
+static string OwmString(json_t *jNode, const char *path) {
+    json_t *jValue = JsonPath(jNode, path);
+    if (json_is_string(jValue))
+        return json_string_value(jValue);
+    return "";
+}
+
+// OWM descriptions are lowercase ('leichter Regen', 'überwiegend bewölkt')
+
+static string Capitalize(string text) {
+    if (text.empty())
+        return text;
+    unsigned char c = text[0];
+    if (c >= 'a' && c <= 'z') {
+        text[0] = c - 'a' + 'A';
+    } else if (c == 0xC3 && text.size() > 1) {
+        unsigned char c2 = text[1];
+        if (c2 == 0xA4 || c2 == 0xB6 || c2 == 0xBC)   // ä ö ü
+            text[1] = c2 - 0x20;
+    }
+    return text;
+}
+
+// map the OWM condition (https://openweathermap.org/weather-conditions) to the
+//  icon names of forecast.io which are used by the skins
+
+static string OwmIcon(int id, const string &owmIcon) {
+    bool night = owmIcon.size() > 2 && owmIcon[2] == 'n';
+    if (id == 511 || (id >= 611 && id <= 616))
+        return "sleet";
+    if (id >= 200 && id < 600)
+        return "rain";
+    if (id >= 600 && id < 700)
+        return "snow";
+    if (id == 771 || id == 781)
+        return "wind";
+    if (id >= 700 && id < 800)
+        return "fog";
+    if (id == 800)
+        return night ? "clear-night" : "clear-day";
+    if (id == 801 || id == 802)
+        return night ? "partly-cloudy-night" : "partly-cloudy-day";
+    return "cloudy";
+}
+
+//***************************************************************************
+// Set OWM Forecast
+//   one item of 'list' of /data/2.5/forecast (period 3h) or the response
+//   of /data/2.5/weather (current), requested with 'units=metric'
+//***************************************************************************
+
+void cForecast::SetOwmForecast(json_t *owm, int period) {
+    this->period = period;
+    forecastTime = (time_t)OwmFloat(owm, "dt");
+    summary = Capitalize(OwmString(owm, "weather[0]/description"));
+    icon = OwmIcon((int)OwmFloat(owm, "weather[0]/id", 804), OwmString(owm, "weather[0]/icon"));
+    sunriseTime = (time_t)OwmFloat(owm, "sys/sunrise");
+    sunsetTime = (time_t)OwmFloat(owm, "sys/sunset");
+    precipProbability = OwmFloat(owm, "pop");
+    // amount of the period [mm] (current: last hour)
+    const char *rainPath = period > 3600 ? "rain/3h" : "rain/1h";
+    const char *snowPath = period > 3600 ? "snow/3h" : "snow/1h";
+    float rain = OwmFloat(owm, rainPath);
+    float snow = OwmFloat(owm, snowPath);
+    precipIntensity = rain + snow;
+    percipType = snow > rain ? "snow" : (rain > 0.0 ? "rain" : "");
+    temperature = OwmFloat(owm, "main/temp");
+    apparentTemperature = OwmFloat(owm, "main/feels_like");
+    temperatureMin = OwmFloat(owm, "main/temp_min", temperature);
+    temperatureMinTime = forecastTime;
+    temperatureMax = OwmFloat(owm, "main/temp_max", temperature);
+    temperatureMaxTime = forecastTime;
+    humidity = OwmFloat(owm, "main/humidity") / 100.0;
+    windSpeed = OwmFloat(owm, "wind/speed") * 3.6;              // m/s -> km/h
+    windBearing = (int)OwmFloat(owm, "wind/deg");
+    visibility = OwmFloat(owm, "visibility") / 1000.0;          // m -> km
+    cloudCover = OwmFloat(owm, "clouds/all") / 100.0;
+    pressure = OwmFloat(owm, "main/pressure");
+    ozone = 0.0;
+    moonPhase = 0.0;
+}
+
+//***************************************************************************
+// Set OWM Daily
+//   summary of the 3h steps of one day, the current weather completes
+//   min / max of today
+//***************************************************************************
+
+void cForecast::SetOwmDaily(time_t dayStart, const vector<cForecast*> &steps, cForecast *current) {
+    period = 86400;
+    forecastTime = dayStart;
+    if (steps.empty())
+        return;
+
+    // summary, icon and wind bearing of the step next to noon
+
+    cForecast *noon = steps[0];
+    for (auto step : steps) {
+        if (labs(step->forecastTime - (dayStart + 12*3600)) < labs(noon->forecastTime - (dayStart + 12*3600)))
+            noon = step;
+    }
+    summary = noon->summary;
+    icon = noon->icon;
+    size_t night = icon.find("-night");
+    if (night != string::npos)
+        icon.replace(night, 6, "-day");
+    windBearing = noon->windBearing;
+
+    float rain = 0.0, snow = 0.0;
+    temperatureMin = steps[0]->temperature;
+    temperatureMinTime = steps[0]->forecastTime;
+    temperatureMax = steps[0]->temperature;
+    temperatureMaxTime = steps[0]->forecastTime;
+
+    for (auto step : steps) {
+        if (step->temperature < temperatureMin) {
+            temperatureMin = step->temperature;
+            temperatureMinTime = step->forecastTime;
+        }
+        if (step->temperature > temperatureMax) {
+            temperatureMax = step->temperature;
+            temperatureMaxTime = step->forecastTime;
+        }
+        if (step->precipProbability > precipProbability)
+            precipProbability = step->precipProbability;
+        if (step->percipType == "snow")
+            snow += step->precipIntensity;
+        else
+            rain += step->precipIntensity;
+        if (step->windSpeed > windSpeed)
+            windSpeed = step->windSpeed;
+        temperature += step->temperature;
+        apparentTemperature += step->apparentTemperature;
+        humidity += step->humidity;
+        visibility += step->visibility;
+        cloudCover += step->cloudCover;
+        pressure += step->pressure;
+    }
+
+    int count = steps.size();
+    temperature /= count;
+    apparentTemperature /= count;
+    humidity /= count;
+    visibility /= count;
+    cloudCover /= count;
+    pressure /= count;
+    precipIntensity = rain + snow;                              // amount of the day [mm]
+    percipType = snow > rain ? "snow" : (rain > 0.0 ? "rain" : "");
+
+    if (current) {
+        if (current->temperature < temperatureMin) {
+            temperatureMin = current->temperature;
+            temperatureMinTime = current->forecastTime;
+        }
+        if (current->temperature > temperatureMax) {
+            temperatureMax = current->temperature;
+            temperatureMaxTime = current->forecastTime;
+        }
+        sunriseTime = current->sunriseTime;
+        sunsetTime = current->sunsetTime;
+    }
 }
 
 bool cForecast::TimeMatch(time_t compare) {
-    //forecast is valid if time of forecast is between 30mins before or after compare time
+    //forecast is valid if compare time is within its period
     int difference = abs(compare - forecastTime);
-    if (difference <= 1800)
+    if (difference <= period / 2)
         return true;
     return false;
 }
 
+bool cForecast::NotPast(time_t compare) {
+    //forecast is not over and starts within one period
+    return forecastTime + period / 2 > compare && forecastTime - compare < period;
+}
+
 bool cForecast::DayMatch(time_t compare) {
     int difference = compare - forecastTime;
-    if (difference >= 0 && difference <= 86400)
+    if (difference >= 0 && difference < 86400)
         return true;
     return false;
 }

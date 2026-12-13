@@ -145,7 +145,7 @@ void cWeatherOsd::SetRootMenu(void) {
             nextHours->AddLoopToken(hourlyIndex, i, (int)eForecastHourlyLT::windspeed, fc->GetWindSpeedString().c_str());
             nextHours->AddLoopToken(hourlyIndex, i, (int)eForecastHourlyLT::windbearing, IntToString(fc->GetWindBearing()).c_str());
             nextHours->AddLoopToken(hourlyIndex, i, (int)eForecastHourlyLT::windbearingstring, fc->GetWindBearingString().c_str());
-            nextHours->AddLoopToken(hourlyIndex, i, (int)eForecastHourlyLT::visibility, fc->GetWindBearingString().c_str());
+            nextHours->AddLoopToken(hourlyIndex, i, (int)eForecastHourlyLT::visibility, fc->GetVisibilityString().c_str());
             nextHours->AddLoopToken(hourlyIndex, i, (int)eForecastHourlyLT::cloudcover, IntToString(fc->GetCloudCoverPercent()).c_str());
             nextHours->AddLoopToken(hourlyIndex, i, (int)eForecastHourlyLT::pressure, fc->GetPressureString().c_str());
             nextHours->AddLoopToken(hourlyIndex, i, (int)eForecastHourlyLT::ozone, fc->GetOzoneString().c_str());
@@ -157,7 +157,7 @@ void cWeatherOsd::SetRootMenu(void) {
     Add(nextHours, (lastRootMenuElement == 1)?true:false);
 
     skindesignerapi::cSkindesignerOsdItem *nextDays = new skindesignerapi::cSkindesignerOsdItem(tkRoot);
-    string itemLabelNextDays = tr("Next 7 Days");
+    string itemLabelNextDays = tr("Next 5 Days");
     nextDays->SetText(itemLabelNextDays.c_str());
     nextDays->AddStringToken((int)eRootMenuST::menuitemtext, itemLabelNextDays.c_str());
     nextDays->AddIntToken((int)eRootMenuIT::iscurrent, 0);
@@ -261,8 +261,7 @@ void cWeatherOsd::SetDetailViewCurrent(void) {
     plainText << tr("Wind Bearing") << ": " << current->GetWindBearing() << "° " << current->GetWindBearingString() << "\n";
     plainText << tr("Visibility") << ": " << current->GetVisibilityString() << " km" << "\n";
     plainText << tr("Cloud Cover") << ": " << current->GetCloudCoverPercent() << " %" << "\n";
-    plainText << tr("Pressure") << ": " << current->GetPressureString() << " HPa" << "\n";
-    plainText << tr("Ozone") << ": " << current->GetOzoneString() << " DU" << "\n";
+    plainText << tr("Pressure") << ": " << current->GetPressureString() << " hPa" << "\n";
     SetText(plainText.str().c_str());
 
     AddStringToken((int)eDetailCurrentST::menuheader, tr("Current Weather"));
@@ -342,7 +341,7 @@ void cWeatherOsd::SetDetailViewHourly(void) {
         AddLoopToken(hourlyIndex, i, (int)eForecastHourlyLT::windspeed, fc->GetWindSpeedString().c_str());
         AddLoopToken(hourlyIndex, i, (int)eForecastHourlyLT::windbearing, IntToString(fc->GetWindBearing()).c_str());
         AddLoopToken(hourlyIndex, i, (int)eForecastHourlyLT::windbearingstring, fc->GetWindBearingString().c_str());
-        AddLoopToken(hourlyIndex, i, (int)eForecastHourlyLT::visibility, fc->GetWindBearingString().c_str());
+        AddLoopToken(hourlyIndex, i, (int)eForecastHourlyLT::visibility, fc->GetVisibilityString().c_str());
         AddLoopToken(hourlyIndex, i, (int)eForecastHourlyLT::cloudcover, IntToString(fc->GetCloudCoverPercent()).c_str());
         AddLoopToken(hourlyIndex, i, (int)eForecastHourlyLT::pressure, fc->GetPressureString().c_str());
         AddLoopToken(hourlyIndex, i, (int)eForecastHourlyLT::ozone, fc->GetOzoneString().c_str());
@@ -367,7 +366,7 @@ void cWeatherOsd::SetDetailViewDaily(void) {
     isDetailedView = true;
     SetPluginMenu((int)eMenus::detailDaily, skindesignerapi::mtText);
     Clear();
-    SetTitle(tr("Weather the next 7 days"));
+    SetTitle(tr("Weather the next 5 days"));
 
     skindesignerapi::cTokenContainer *tkDaily = GetTokenContainer((int)eMenus::detailDaily);
     SetTokenContainer(tkDaily);
@@ -382,7 +381,7 @@ void cWeatherOsd::SetDetailViewDaily(void) {
 
     stringstream plainText;
 
-    AddStringToken((int)eDetailDailyST::menuheader, tr("Weather the next 7 days"));
+    AddStringToken((int)eDetailDailyST::menuheader, tr("Weather the next 5 days"));
     AddStringToken((int)eDetailDailyST::summary, daily->GetSummary().c_str());
     AddStringToken((int)eDetailDailyST::icon, daily->GetIcon().c_str());
     AddStringToken((int)eDetailDailyST::city, weatherConfig.city.c_str());
@@ -419,13 +418,12 @@ void cWeatherOsd::SetDetailViewDaily(void) {
         AddLoopToken(dailyIndex, i, (int)eForecastDailyLT::ozone, fc->GetOzoneString().c_str());
 
         plainText << fc->GetDayName() << " " << fc->GetDateString() << ": " <<  fc->GetSummary() << "\n";
-        plainText << tr("Minimum Temperature") << ": " << fc->GetTemperatureMinString() << "°C " << tr("at") << " " << fc->GetTemperatureMinTimeString() << " ,";
+        plainText << tr("Minimum Temperature") << ": " << fc->GetTemperatureMinString() << "°C " << tr("at") << " " << fc->GetTemperatureMinTimeString() << ", ";
         plainText << tr("Maximum Temperature") << ": " << fc->GetTemperatureMaxString() << "°C " << tr("at") << " " << fc->GetTemperatureMaxTimeString() << "\n";
         plainText << tr("Precipitation Probability") << ": " << fc->GetPrecipProbabilityPercent() << " %, " << tr("Intensity") << ": " << fc->GetPrecipIntensityString() << " l/qm""\n";
         plainText << tr("Wind") << ": " << fc->GetWindSpeedString() << " km/h, " << fc->GetWindBearing() << "° " << fc->GetWindBearingString() << "\n";
         plainText << tr("Cloud Cover") << ": " << fc->GetCloudCoverPercent() << " %" << "\n";
-        plainText << tr("Pressure") << ": " << fc->GetPressureString() << " HPa" << "\n";
-        plainText << tr("Ozone") << ": " << fc->GetOzoneString() << " DU" << "\n";
+        plainText << tr("Pressure") << ": " << fc->GetPressureString() << " hPa" << "\n";
         plainText << "\n";
 
         fc = daily->GetNext();

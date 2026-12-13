@@ -2,7 +2,7 @@
 #define __FORECASTS_H
 
 #include <string>
-#include <jansson.h>
+#include <vector>
 #include "forecast.h"
 
 using namespace std;
@@ -12,16 +12,19 @@ private:
     eForecastType type;
     string summary;
     string icon;
-    int numDataPoints;
+    vector<cForecast*> dataPoints;
     int dataPointPointer;
-    cForecast **dataPoints;
+    int dataPointEnd;
+    int maxHourly;
 public:
     cForecasts(void);
     virtual ~cForecasts(void);
-    void SetForecast(json_t *forecast);
+    void Add(cForecast *forecast);
     void SetForecastType(eForecastType type) { this->type = type; };
+    void SetMaxHourly(int max) { maxHourly = max; };
     string GetSummary(void) { return summary; };
     string GetIcon(void) { return icon; };
+    const vector<cForecast*> &GetDataPoints(void) { return dataPoints; };
     int NumHourly(void);
     int NumDaily(void);
     cForecast *GetForecast(int dataPoint);

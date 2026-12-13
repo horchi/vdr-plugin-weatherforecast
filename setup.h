@@ -11,10 +11,10 @@ class cWeatherforecastSetup : public cMenuSetupPage {
         cWeatherforecastSetup(void);
         virtual ~cWeatherforecastSetup();
         char city[100];
-        char lat[10];
-        char lon[10];
+        char lat[20];
+        char lon[20];
         char userApiKey[100];
-        int userHoursToUpdate;
+        int updateInterval;
     private:
         cWeatherforecastConfig data;
         void Setup(void);
