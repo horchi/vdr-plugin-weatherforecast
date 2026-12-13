@@ -37,6 +37,8 @@ public:
     cForecasts *GetHourlyForecast(void) { return hourly; };
     cForecasts *GetDailyForecast(void) { return daily; };
     bool SetCurrentWeather(cServiceCurrentWeather *call);
+    // Caller holds the forecast lock.
+    void SetWeatherForecast(cServiceWeatherForecastV1 *call);
 };
 
 
