@@ -180,3 +180,13 @@ are not exposed under a new location. A failed refresh for the same location
 retains the prior forecast and retries on the existing worker cadence.
 A successful configuration write is not confirmation of a valid OpenWeatherMap
 key or a successful online refresh.
+
+Focused configuration input test (no VDR headers, network or credentials needed):
+
+```sh
+c++ -std=c++11 -Wall -Wextra -pedantic tests/configservice_test.c -o /tmp/weatherforecast-config-test
+/tmp/weatherforecast-config-test
+```
+
+This test covers input validation only. A real VDR build and service/Setup.Save
+readback, worker refresh, and cache/coordinate acceptance remain separate.

@@ -14,8 +14,8 @@
 #include "libforecastio/locator.h"
 #include "weatherosd.h"
 #include "services.h"
+#include "configservice.h"
 #include "HISTORY.h"
-#include <cmath>
 #include <iomanip>
 #include <limits>
 #include <locale>
@@ -178,18 +178,6 @@ static string ConfigCoordinate(float value) {
     return stream.str();
 }
 
-static bool ValidCity(const string &city) {
-    return city.size() <= 99 && city.find_first_of("\r\n") == string::npos &&
-        city.find('\0') == string::npos;
-}
-
-static bool ValidApiKey(const string &key) {
-    // The existing setup field holds up to 99 bytes. OpenWeatherMap keys are
-    // alphanumeric; don't permit query delimiters or setup-file control bytes.
-    return !key.empty() && key.size() <= 99 &&
-        key.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") == string::npos;
-}
-
 bool cPluginWeatherforecast::Service(const char *Id, void *Data) {
     if (strcmp(Id, "Weatherforecast-GetConfig-v1.0") == 0) {
         if (Data)
@@ -206,12 +194,7 @@ bool cPluginWeatherforecast::Service(const char *Id, void *Data) {
             call->result = eWeatherConfigResultV1::wrongThread;
             return true;
         }
-        if ((call->setLocation && (!ValidCity(call->city) ||
-                !std::isfinite(call->latitude) || !std::isfinite(call->longitude) ||
-                call->latitude < -90 || call->latitude > 90 ||
-                call->longitude < -180 || call->longitude > 180)) ||
-            (call->setInterval && (call->updateInterval < 10 || call->updateInterval > 1440)) ||
-            (call->replaceApiKey && !ValidApiKey(call->apiKey))) {
+        if (!ValidWeatherConfigUpdate(*call)) {
             call->result = eWeatherConfigResultV1::invalidInput;
             return true;
         }
