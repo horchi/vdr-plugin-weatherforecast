@@ -15,6 +15,11 @@
 #include "weatherosd.h"
 #include "services.h"
 #include "HISTORY.h"
+#include <cmath>
+#include <iomanip>
+#include <limits>
+#include <locale>
+#include <sstream>
 
 //***************************************************************************
 // Constants
@@ -155,7 +160,96 @@ bool cPluginWeatherforecast::SetupParse(const char *Name, const char *Value) {
     return weatherConfig.SetupParse(Name, Value);
 }
 
+static cServiceWeatherConfigV1 PublicWeatherConfig(const cWeatherforecastConfig &config) {
+    cServiceWeatherConfigV1 result;
+    result.city = config.city;
+    result.latitude = config.lat;
+    result.longitude = config.lon;
+    result.updateInterval = config.updateInterval;
+    result.apiKeyConfigured = !config.userApiKey.empty();
+    result.refreshPending = config.changed;
+    return result;
+}
+
+static string ConfigCoordinate(float value) {
+    std::ostringstream stream;
+    stream.imbue(std::locale::classic());
+    stream << std::setprecision(std::numeric_limits<float>::max_digits10) << value;
+    return stream.str();
+}
+
+static bool ValidCity(const string &city) {
+    return city.size() <= 99 && city.find_first_of("\r\n") == string::npos &&
+        city.find('\0') == string::npos;
+}
+
+static bool ValidApiKey(const string &key) {
+    // The existing setup field holds up to 99 bytes. OpenWeatherMap keys are
+    // alphanumeric; don't permit query delimiters or setup-file control bytes.
+    return !key.empty() && key.size() <= 99 &&
+        key.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") == string::npos;
+}
+
 bool cPluginWeatherforecast::Service(const char *Id, void *Data) {
+    if (strcmp(Id, "Weatherforecast-GetConfig-v1.0") == 0) {
+        if (Data)
+            *static_cast<cServiceWeatherConfigV1 *>(Data) = PublicWeatherConfig(ReadWeatherConfig());
+        return true;
+    }
+    if (strcmp(Id, "Weatherforecast-SetConfig-v1.0") == 0) {
+        if (!Data)
+            return true;
+        cServiceWeatherConfigUpdateV1 *call = static_cast<cServiceWeatherConfigUpdateV1 *>(Data);
+        const cWeatherforecastConfig previous = ReadWeatherConfig();
+        call->config = PublicWeatherConfig(previous);
+        if (!cThread::IsMainThread()) {
+            call->result = eWeatherConfigResultV1::wrongThread;
+            return true;
+        }
+        if ((call->setLocation && (!ValidCity(call->city) ||
+                !std::isfinite(call->latitude) || !std::isfinite(call->longitude) ||
+                call->latitude < -90 || call->latitude > 90 ||
+                call->longitude < -180 || call->longitude > 180)) ||
+            (call->setInterval && (call->updateInterval < 10 || call->updateInterval > 1440)) ||
+            (call->replaceApiKey && !ValidApiKey(call->apiKey))) {
+            call->result = eWeatherConfigResultV1::invalidInput;
+            return true;
+        }
+        cWeatherforecastConfig next = previous;
+        if (call->setLocation) {
+            next.city = call->city;
+            next.lat = call->latitude;
+            next.lon = call->longitude;
+        }
+        if (call->setInterval)
+            next.updateInterval = call->updateInterval;
+        if (call->replaceApiKey)
+            next.userApiKey = call->apiKey;
+        const auto store = [this, call](const cWeatherforecastConfig &config) {
+            if (call->setLocation) {
+                SetupStore("city", config.city.c_str());
+                SetupStore("lat", ConfigCoordinate(config.lat).c_str());
+                SetupStore("lon", ConfigCoordinate(config.lon).c_str());
+            }
+            if (call->setInterval)
+                SetupStore("updateinterval", config.updateInterval);
+            if (call->replaceApiKey)
+                SetupStore("userapikey", config.userApiKey.c_str());
+        };
+        if (next.city != previous.city || next.updateInterval != previous.updateInterval ||
+            !SameWeatherSource(next, previous)) {
+            store(next);
+            if (!Setup.Save()) {
+                store(previous);
+                call->result = eWeatherConfigResultV1::saveFailed;
+                return true;
+            }
+            ApplyWeatherConfig(next);
+        }
+        call->config = PublicWeatherConfig(ReadWeatherConfig());
+        call->result = eWeatherConfigResultV1::applied;
+        return true;
+    }
     if (strcmp(Id, "Weatherforecast-GetForecast-v1.0") == 0) {
         if (!Data)
             return true; // service discovery

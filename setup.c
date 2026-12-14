@@ -2,13 +2,14 @@
 #include "tools/jsonhelpers.h"
 
 cWeatherforecastSetup::cWeatherforecastSetup() {
-    strn0cpy(city, weatherConfig.city.c_str(), sizeof(city));
-    string strLat = FloatToString(weatherConfig.lat);
-    string strLon = FloatToString(weatherConfig.lon);
+    const cWeatherforecastConfig config = ReadWeatherConfig();
+    strn0cpy(city, config.city.c_str(), sizeof(city));
+    string strLat = FloatToString(config.lat);
+    string strLon = FloatToString(config.lon);
     strn0cpy(lat, strLat.c_str(), sizeof(lat));
     strn0cpy(lon, strLon.c_str(), sizeof(lon));
-    strn0cpy(userApiKey, weatherConfig.userApiKey.c_str(), sizeof(userApiKey));
-    updateInterval = weatherConfig.updateInterval;
+    strn0cpy(userApiKey, config.userApiKey.c_str(), sizeof(userApiKey));
+    updateInterval = config.updateInterval;
     Setup();
 }
 
@@ -42,12 +43,11 @@ void cWeatherforecastSetup::Store(void) {
     SetupStore("userapikey", userApiKey);
     SetupStore("updateinterval", updateInterval);
 
-    if (weatherConfig.lat != atod(lat) || weatherConfig.lon != atod(lon) || weatherConfig.userApiKey != userApiKey)
-        weatherConfig.changed = true;
-
-    weatherConfig.city = city;
-    weatherConfig.lat = atod(lat);
-    weatherConfig.lon = atod(lon);
-    weatherConfig.userApiKey = userApiKey;
-    weatherConfig.updateInterval = updateInterval;
+    cWeatherforecastConfig config = ReadWeatherConfig();
+    config.city = city;
+    config.lat = atod(lat);
+    config.lon = atod(lon);
+    config.userApiKey = userApiKey;
+    config.updateInterval = updateInterval;
+    ApplyWeatherConfig(config);
 }
