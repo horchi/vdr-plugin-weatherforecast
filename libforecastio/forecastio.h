@@ -24,6 +24,8 @@ private:
     float forecastLat;
     float forecastLon;
     bool ForecastMatchesLocation(void);
+    bool ForecastMatchesLocationLocked(void);
+    cForecast *GetCurrentForecastLocked(void);
     bool CacheFileValid(int interval);
     bool PublishForecast(const cWeatherforecastConfig &config, string &json, bool fetched);
     string FetchUrl(const string &endpoint, const cWeatherforecastConfig &config);

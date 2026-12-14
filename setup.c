@@ -2,14 +2,14 @@
 #include "tools/jsonhelpers.h"
 
 cWeatherforecastSetup::cWeatherforecastSetup() {
-    const cWeatherforecastConfig config = ReadWeatherConfig();
-    strn0cpy(city, config.city.c_str(), sizeof(city));
-    string strLat = FloatToString(config.lat);
-    string strLon = FloatToString(config.lon);
+    data = ReadWeatherConfig();
+    strn0cpy(city, data.city.c_str(), sizeof(city));
+    string strLat = FloatToString(data.lat);
+    string strLon = FloatToString(data.lon);
     strn0cpy(lat, strLat.c_str(), sizeof(lat));
     strn0cpy(lon, strLon.c_str(), sizeof(lon));
-    strn0cpy(userApiKey, config.userApiKey.c_str(), sizeof(userApiKey));
-    updateInterval = config.updateInterval;
+    strn0cpy(userApiKey, data.userApiKey.c_str(), sizeof(userApiKey));
+    updateInterval = data.updateInterval;
     Setup();
 }
 
@@ -37,17 +37,28 @@ eOSState cWeatherforecastSetup::ProcessKey(eKeys Key) {
 }
 
 void cWeatherforecastSetup::Store(void) {
-    SetupStore("city", city);
-    SetupStore("lat", lat);
-    SetupStore("lon", lon);
-    SetupStore("userapikey", userApiKey);
-    SetupStore("updateinterval", updateInterval);
-
+    // Preserve values changed by another settings client while this menu
+    // was open. Only apply fields actually edited in this menu.
     cWeatherforecastConfig config = ReadWeatherConfig();
-    config.city = city;
-    config.lat = atod(lat);
-    config.lon = atod(lon);
-    config.userApiKey = userApiKey;
-    config.updateInterval = updateInterval;
+    if (data.city != city) {
+        config.city = city;
+        SetupStore("city", city);
+    }
+    if (FloatToString(data.lat) != lat) {
+        config.lat = atod(lat);
+        SetupStore("lat", lat);
+    }
+    if (FloatToString(data.lon) != lon) {
+        config.lon = atod(lon);
+        SetupStore("lon", lon);
+    }
+    if (data.userApiKey != userApiKey) {
+        config.userApiKey = userApiKey;
+        SetupStore("userapikey", userApiKey);
+    }
+    if (data.updateInterval != updateInterval) {
+        config.updateInterval = updateInterval;
+        SetupStore("updateinterval", updateInterval);
+    }
     ApplyWeatherConfig(config);
 }

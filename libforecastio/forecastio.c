@@ -71,11 +71,20 @@ void cForecastIO::Stop() {
 
 bool cForecastIO::ForecastMatchesLocation(void) {
     cMutexLock lock(&weatherConfigMutex);
+    return ForecastMatchesLocationLocked();
+}
+
+bool cForecastIO::ForecastMatchesLocationLocked(void) {
     return hasForecastLocation && forecastLat == weatherConfig.lat && forecastLon == weatherConfig.lon;
 }
 
 cForecast *cForecastIO::GetCurrentForecast(void) {
-    if (!ForecastMatchesLocation())
+    cMutexLock lock(&weatherConfigMutex);
+    return GetCurrentForecastLocked();
+}
+
+cForecast *cForecastIO::GetCurrentForecastLocked(void) {
+    if (!ForecastMatchesLocationLocked())
         return NULL;
     time_t now = time(0);
     if (current && current->TimeMatch(now)) {
@@ -88,7 +97,8 @@ cForecast *cForecastIO::GetCurrentForecast(void) {
 }
 
 bool cForecastIO::SetCurrentWeather(cServiceCurrentWeather *call) {
-    cForecast *currentForecast = GetCurrentForecast();
+    cMutexLock settings(&weatherConfigMutex);
+    cForecast *currentForecast = GetCurrentForecastLocked();
     if (!currentForecast)
         return false;
 
@@ -145,11 +155,12 @@ static cServiceWeatherPointV1 CopyWeatherPoint(cForecast *forecast) {
 
 void cForecastIO::SetWeatherForecast(cServiceWeatherForecastV1 *call) {
     cServiceWeatherForecastV1 snapshot;
-    if (!ForecastMatchesLocation()) {
+    cMutexLock settings(&weatherConfigMutex);
+    if (!ForecastMatchesLocationLocked()) {
         *call = std::move(snapshot);
         return;
     }
-    cForecast *forecast = GetCurrentForecast();
+    cForecast *forecast = GetCurrentForecastLocked();
     if (forecast) {
         snapshot.hasCurrent = true;
         snapshot.currentIsForecast = forecast != current;
@@ -203,6 +214,12 @@ bool cForecastIO::CacheFileValid(int interval) {
     return true;
 }
 
+static bool ValidForecastRoot(json_t *root) {
+    json_t *list = json_object_get(json_object_get(root, "forecast"), "list");
+    return json_is_object(json_object_get(root, "weather")) &&
+        json_is_array(list) && json_array_size(list) > 0;
+}
+
 // Old cache files already contain the coordinates returned by OpenWeatherMap.
 // New requests are rounded to four decimals; allow only that rounding error.
 static bool CacheMatchesLocation(const string &json, const cWeatherforecastConfig &config) {
@@ -210,7 +227,7 @@ static bool CacheMatchesLocation(const string &json, const cWeatherforecastConfi
     json_t *coord = json_object_get(json_object_get(root, "weather"), "coord");
     json_t *lat = json_object_get(coord, "lat");
     json_t *lon = json_object_get(coord, "lon");
-    bool matches = json_is_number(lat) && json_is_number(lon) &&
+    bool matches = ValidForecastRoot(root) && json_is_number(lat) && json_is_number(lon) &&
         std::fabs(json_number_value(lat) - config.lat) <= 0.00015 &&
         std::fabs(json_number_value(lon) - config.lon) <= 0.00015;
     json_decref(root);
@@ -218,7 +235,10 @@ static bool CacheMatchesLocation(const string &json, const cWeatherforecastConfi
 }
 
 bool cForecastIO::PublishForecast(const cWeatherforecastConfig &config, string &json, bool fetched) {
-    if (json.empty())
+    json_t *root = json_loads(json.c_str(), 0, NULL);
+    bool valid = ValidForecastRoot(root);
+    json_decref(root);
+    if (!valid)
         return false;
     // Reject obsolete responses without holding either lock during HTTP.
     // Lock order: forecasts, then configuration (also used by the readers).
