@@ -19,4 +19,10 @@ public:
     string userApiKey;
     bool changed;               // location or API key changed in setup -> fetch again
 };
+// Protect configuration copies shared by VDR's main thread and the weather worker.
+extern cWeatherforecastConfig weatherConfig;
+extern cMutex weatherConfigMutex;
+cWeatherforecastConfig ReadWeatherConfig(void);
+void ApplyWeatherConfig(const cWeatherforecastConfig &config);
+bool SameWeatherSource(const cWeatherforecastConfig &a, const cWeatherforecastConfig &b);
 #endif //__WEATHERFORECAST_CONFIG_H

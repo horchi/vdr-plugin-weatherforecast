@@ -5,6 +5,7 @@
 #include "forecasts.h"
 #include "forecast.h"
 #include "../services.h"
+#include "../config.h"
 
 using namespace std;
 
@@ -19,9 +20,16 @@ private:
     bool loopActive;
     cCondVar waitCondition;
     cMutex waitMutex;
-    bool CacheFileValid(void);
-    string FetchUrl(const string &endpoint);
-    string FetchOnlineForecast(void);
+    bool hasForecastLocation;
+    float forecastLat;
+    float forecastLon;
+    bool ForecastMatchesLocation(void);
+    bool ForecastMatchesLocationLocked(void);
+    cForecast *GetCurrentForecastLocked(void);
+    bool CacheFileValid(int interval);
+    bool PublishForecast(const cWeatherforecastConfig &config, string &json, bool fetched);
+    string FetchUrl(const string &endpoint, const cWeatherforecastConfig &config);
+    string FetchOnlineForecast(const cWeatherforecastConfig &config);
     bool ParseForecast(string &jsonForecast);
     void Action(void);
     void Clear(void);
@@ -34,8 +42,8 @@ public:
     void LockForecasts(void) { Lock(); };
     void UnlockForecasts(void) { Unlock(); };
     cForecast *GetCurrentForecast(void);
-    cForecasts *GetHourlyForecast(void) { return hourly; };
-    cForecasts *GetDailyForecast(void) { return daily; };
+    cForecasts *GetHourlyForecast(void) { return ForecastMatchesLocation() ? hourly : NULL; };
+    cForecasts *GetDailyForecast(void) { return ForecastMatchesLocation() ? daily : NULL; };
     bool SetCurrentWeather(cServiceCurrentWeather *call);
     // Caller holds the forecast lock.
     void SetWeatherForecast(cServiceWeatherForecastV1 *call);

@@ -149,3 +149,44 @@ Sunrise and sunset (Unix seconds) are only set for the current weather and
 today, otherwise 0.
 Descriptions and icon names are the same as those used by the existing plugin.
 The service does not expose the API key or configuration.
+
+### Configuration service for other plugins
+
+`Weatherforecast-GetConfig-v1.0` copies the city, coordinates, interval,
+key-configured flag and pending-refresh flag into `cServiceWeatherConfigV1`.
+It never returns the stored API key. NULL checks availability.
+
+`Weatherforecast-SetConfig-v1.0` takes `cServiceWeatherConfigUpdateV1`.
+The caller must dispatch writes on the VDR main thread, like the native
+setup menu. Set only the fields to change using the explicit flags; leaving
+`replaceApiKey` false preserves the key, even if the input field is empty.
+An explicit replacement must contain a nonempty alphanumeric key fitting
+the native setup field. Coordinates must be finite and in their usual ranges;
+the interval is 10–1440 minutes. City is limited to the native setup field
+and may not contain line breaks or NUL. Automatic IP location discovery on
+startup retains its existing behavior; this service does not initiate a new
+IP lookup on demand.
+
+A true return means the service is supported. Inspect `result`: `applied`
+means the requested settings are unchanged or persisted via VDR Setup.Save;
+`invalidInput`, `saveFailed`, and `wrongThread` do not apply the request.
+The response contains the same non-secret configuration projection as the
+read service. The input API key remains caller-owned; do not log it.
+
+Changing coordinates or the key requests a refresh through the existing
+weather worker, with no VDR restart. Both HTTP calls use one configuration
+copy. Obsolete responses are discarded; cached forecasts for other coordinates
+are not exposed under a new location. A failed refresh for the same location
+retains the prior forecast and retries on the existing worker cadence.
+A successful configuration write is not confirmation of a valid OpenWeatherMap
+key or a successful online refresh.
+
+Focused configuration input test (no VDR headers, network or credentials needed):
+
+```sh
+c++ -std=c++11 -Wall -Wextra -pedantic tests/configservice_test.c -o /tmp/weatherforecast-config-test
+/tmp/weatherforecast-config-test
+```
+
+This test covers input validation only. A real VDR build and service/Setup.Save
+readback, worker refresh, and cache/coordinate acceptance remain separate.

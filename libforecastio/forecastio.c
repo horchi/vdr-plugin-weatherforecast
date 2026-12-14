@@ -4,6 +4,7 @@
 #include <iomanip>
 #include <map>
 #include <utility>
+#include <cmath>
 #include <jansson.h>
 #include "../config.h"
 #include "../tools/curlfuncs.h"
@@ -34,6 +35,8 @@ cForecastIO::cForecastIO(string cacheDir) {
     hourly = NULL;
     daily = NULL;
     loopActive = false;
+    hasForecastLocation = false;
+    forecastLat = forecastLon = 0;
 }
 
 cForecastIO::~cForecastIO() {
@@ -51,10 +54,9 @@ void cForecastIO::Action(void) {
         waitCondition.TimedWait(waitMutex, 1000 * 60);
         if (!loopActive)
             break;
-        if (weatherConfig.changed || !CacheFileValid()) {
-            weatherConfig.changed = false;
+        const cWeatherforecastConfig config = ReadWeatherConfig();
+        if (config.changed || !CacheFileValid(config.updateInterval))
             ReadForecast();
-        }
     }
     waitMutex.Unlock();
 }
@@ -67,7 +69,23 @@ void cForecastIO::Stop() {
         cCondWait::SleepMs(10);
 }
 
+bool cForecastIO::ForecastMatchesLocation(void) {
+    cMutexLock lock(&weatherConfigMutex);
+    return ForecastMatchesLocationLocked();
+}
+
+bool cForecastIO::ForecastMatchesLocationLocked(void) {
+    return hasForecastLocation && forecastLat == weatherConfig.lat && forecastLon == weatherConfig.lon;
+}
+
 cForecast *cForecastIO::GetCurrentForecast(void) {
+    cMutexLock lock(&weatherConfigMutex);
+    return GetCurrentForecastLocked();
+}
+
+cForecast *cForecastIO::GetCurrentForecastLocked(void) {
+    if (!ForecastMatchesLocationLocked())
+        return NULL;
     time_t now = time(0);
     if (current && current->TimeMatch(now)) {
         return current;
@@ -79,7 +97,8 @@ cForecast *cForecastIO::GetCurrentForecast(void) {
 }
 
 bool cForecastIO::SetCurrentWeather(cServiceCurrentWeather *call) {
-    cForecast *currentForecast = GetCurrentForecast();
+    cMutexLock settings(&weatherConfigMutex);
+    cForecast *currentForecast = GetCurrentForecastLocked();
     if (!currentForecast)
         return false;
 
@@ -136,7 +155,12 @@ static cServiceWeatherPointV1 CopyWeatherPoint(cForecast *forecast) {
 
 void cForecastIO::SetWeatherForecast(cServiceWeatherForecastV1 *call) {
     cServiceWeatherForecastV1 snapshot;
-    cForecast *forecast = GetCurrentForecast();
+    cMutexLock settings(&weatherConfigMutex);
+    if (!ForecastMatchesLocationLocked()) {
+        *call = std::move(snapshot);
+        return;
+    }
+    cForecast *forecast = GetCurrentForecastLocked();
     if (forecast) {
         snapshot.hasCurrent = true;
         snapshot.currentIsForecast = forecast != current;
@@ -172,12 +196,11 @@ void cForecastIO::Clear(void) {
     }
 }
 
-bool cForecastIO::CacheFileValid(void) {
+bool cForecastIO::CacheFileValid(int interval) {
     if (!FileExists(forecastFile)) {
         dsyslog("weatherforecast: no cached forecast available");
         return false;
     }
-    int interval = weatherConfig.updateInterval;
     if (interval < 10)
         interval = 10;
     int cacheDuration = interval * 60;
@@ -191,47 +214,92 @@ bool cForecastIO::CacheFileValid(void) {
     return true;
 }
 
+static bool ValidForecastRoot(json_t *root) {
+    json_t *list = json_object_get(json_object_get(root, "forecast"), "list");
+    return json_is_object(json_object_get(root, "weather")) &&
+        json_is_array(list) && json_array_size(list) > 0;
+}
+
+// Old cache files already contain the coordinates returned by OpenWeatherMap.
+// New requests are rounded to four decimals; allow only that rounding error.
+static bool CacheMatchesLocation(const string &json, const cWeatherforecastConfig &config) {
+    json_t *root = json_loads(json.c_str(), 0, NULL);
+    json_t *coord = json_object_get(json_object_get(root, "weather"), "coord");
+    json_t *lat = json_object_get(coord, "lat");
+    json_t *lon = json_object_get(coord, "lon");
+    bool matches = ValidForecastRoot(root) && json_is_number(lat) && json_is_number(lon) &&
+        std::fabs(json_number_value(lat) - config.lat) <= 0.00015 &&
+        std::fabs(json_number_value(lon) - config.lon) <= 0.00015;
+    json_decref(root);
+    return matches;
+}
+
+bool cForecastIO::PublishForecast(const cWeatherforecastConfig &config, string &json, bool fetched) {
+    json_t *root = json_loads(json.c_str(), 0, NULL);
+    bool valid = ValidForecastRoot(root);
+    json_decref(root);
+    if (!valid)
+        return false;
+    // Reject obsolete responses without holding either lock during HTTP.
+    // Lock order: forecasts, then configuration (also used by the readers).
+    {
+        cThreadLock forecasts(this);
+        cMutexLock settings(&weatherConfigMutex);
+        if (!SameWeatherSource(config, weatherConfig))
+            return false;
+        Clear();
+        hasForecastLocation = ParseForecast(json);
+        if (!hasForecastLocation)
+            return false;
+        forecastLat = config.lat;
+        forecastLon = config.lon;
+        if (fetched)
+            weatherConfig.changed = false;
+    }
+    // A concurrent location change makes this cache unusable on the next start;
+    // the in-memory service also checks the configured coordinates.
+    if (fetched)
+        WriteIntoFile(forecastFile, json);
+    return true;
+}
+
 void cForecastIO::ReadForecastInitial(void) {
-    string forecastJson = "";
-    if (!CacheFileValid()) {
+    const cWeatherforecastConfig config = ReadWeatherConfig();
+    string cached = FileExists(forecastFile) ? ReadFromFile(forecastFile) : "";
+    bool matching = CacheMatchesLocation(cached, config);
+    if (!matching || !CacheFileValid(config.updateInterval)) {
         dsyslog("weatherforecast: fetching forecast newly from openweathermap");
-        forecastJson = FetchOnlineForecast();
-        if (forecastJson.size() > 0)
-            WriteIntoFile(forecastFile, forecastJson);
+        string forecastJson = FetchOnlineForecast(config);
+        if (PublishForecast(config, forecastJson, true))
+            return;
+        cMutexLock lock(&weatherConfigMutex);
+        if (SameWeatherSource(config, weatherConfig))
+            weatherConfig.changed = true;
     }
-    if (forecastJson.empty() && FileExists(forecastFile)) {
+    if (matching) {
         dsyslog("weatherforecast: using cached forecast");
-        forecastJson = ReadFromFile(forecastFile);
+        PublishForecast(config, cached, false);
     }
-    Lock();
-    Clear();
-    ParseForecast(forecastJson);
-    Unlock();
 }
 
 void cForecastIO::ReadForecast(void) {
+    const cWeatherforecastConfig config = ReadWeatherConfig();
     dsyslog("weatherforecast: updating forecast from openweathermap");
-    string forecastJson = FetchOnlineForecast();
-    if (forecastJson.size() > 0) {
-        WriteIntoFile(forecastFile, forecastJson);
-        Lock();
-        Clear();
-        ParseForecast(forecastJson);
-        Unlock();
-    }
+    string forecastJson = FetchOnlineForecast(config);
+    PublishForecast(config, forecastJson, true);
 }
 
 // request one endpoint, returns the JSON or "" on error
 
-string cForecastIO::FetchUrl(const string &endpoint) {
+string cForecastIO::FetchUrl(const string &endpoint, const cWeatherforecastConfig &config) {
     stringstream url;
     url.imbue(locale::classic());
     url << fixed << setprecision(4);
     url << baseURL << "/" << endpoint;
-    url << "?lat=" << weatherConfig.lat << "&lon=" << weatherConfig.lon;
+    url << "?lat=" << config.lat << "&lon=" << config.lon;
     url << "&units=metric&lang=" << language;
     dsyslog("weatherforecast: calling URL %s&appid=...", url.str().c_str());
-    url << "&appid=" << weatherConfig.userApiKey;
+    url << "&appid=" << config.userApiKey;
 
     string output;
     if (!CurlGetUrl(url.str().c_str(), &output) || output.empty()) {
@@ -251,9 +319,8 @@ string cForecastIO::FetchUrl(const string &endpoint) {
     json_t *cod = json_object_get(root, "cod");
     int code = json_is_integer(cod) ? json_integer_value(cod) : json_is_string(cod) ? atoi(json_string_value(cod)) : 200;
     if (code != 200) {
-        json_t *message = json_object_get(root, "message");
-        esyslog("weatherforecast: openweathermap '%s' failed with %d: %s", endpoint.c_str(), code,
-                json_is_string(message) ? json_string_value(message) : "");
+        // Do not log provider-supplied error text; it could reflect credentials.
+        esyslog("weatherforecast: openweathermap '%s' failed with %d", endpoint.c_str(), code);
         json_decref(root);
         return "";
     }
@@ -261,19 +328,19 @@ string cForecastIO::FetchUrl(const string &endpoint) {
     return output;
 }
 
-string cForecastIO::FetchOnlineForecast(void) {
-    if (weatherConfig.userApiKey.empty()) {
+string cForecastIO::FetchOnlineForecast(const cWeatherforecastConfig &config) {
+    if (config.userApiKey.empty()) {
         esyslog("weatherforecast: no OpenWeatherMap API key configured, see plugin setup");
         return "";
     }
-    if (weatherConfig.lat == 0.0 && weatherConfig.lon == 0.0) {
+    if (config.lat == 0.0 && config.lon == 0.0) {
         esyslog("weatherforecast: no location configured, see plugin setup");
         return "";
     }
-    string weather = FetchUrl("weather");
+    string weather = FetchUrl("weather", config);
     if (weather.empty())
         return "";
-    string forecast = FetchUrl("forecast");
+    string forecast = FetchUrl("forecast", config);
     if (forecast.empty())
         return "";
     return "{\"weather\":" + weather + ",\"forecast\":" + forecast + "}";

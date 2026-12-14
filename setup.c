@@ -2,13 +2,14 @@
 #include "tools/jsonhelpers.h"
 
 cWeatherforecastSetup::cWeatherforecastSetup() {
-    strn0cpy(city, weatherConfig.city.c_str(), sizeof(city));
-    string strLat = FloatToString(weatherConfig.lat);
-    string strLon = FloatToString(weatherConfig.lon);
+    data = ReadWeatherConfig();
+    strn0cpy(city, data.city.c_str(), sizeof(city));
+    string strLat = FloatToString(data.lat);
+    string strLon = FloatToString(data.lon);
     strn0cpy(lat, strLat.c_str(), sizeof(lat));
     strn0cpy(lon, strLon.c_str(), sizeof(lon));
-    strn0cpy(userApiKey, weatherConfig.userApiKey.c_str(), sizeof(userApiKey));
-    updateInterval = weatherConfig.updateInterval;
+    strn0cpy(userApiKey, data.userApiKey.c_str(), sizeof(userApiKey));
+    updateInterval = data.updateInterval;
     Setup();
 }
 
@@ -36,18 +37,28 @@ eOSState cWeatherforecastSetup::ProcessKey(eKeys Key) {
 }
 
 void cWeatherforecastSetup::Store(void) {
-    SetupStore("city", city);
-    SetupStore("lat", lat);
-    SetupStore("lon", lon);
-    SetupStore("userapikey", userApiKey);
-    SetupStore("updateinterval", updateInterval);
-
-    if (weatherConfig.lat != atod(lat) || weatherConfig.lon != atod(lon) || weatherConfig.userApiKey != userApiKey)
-        weatherConfig.changed = true;
-
-    weatherConfig.city = city;
-    weatherConfig.lat = atod(lat);
-    weatherConfig.lon = atod(lon);
-    weatherConfig.userApiKey = userApiKey;
-    weatherConfig.updateInterval = updateInterval;
+    // Preserve values changed by another settings client while this menu
+    // was open. Only apply fields actually edited in this menu.
+    cWeatherforecastConfig config = ReadWeatherConfig();
+    if (data.city != city) {
+        config.city = city;
+        SetupStore("city", city);
+    }
+    if (FloatToString(data.lat) != lat) {
+        config.lat = atod(lat);
+        SetupStore("lat", lat);
+    }
+    if (FloatToString(data.lon) != lon) {
+        config.lon = atod(lon);
+        SetupStore("lon", lon);
+    }
+    if (data.userApiKey != userApiKey) {
+        config.userApiKey = userApiKey;
+        SetupStore("userapikey", userApiKey);
+    }
+    if (data.updateInterval != updateInterval) {
+        config.updateInterval = updateInterval;
+        SetupStore("updateinterval", updateInterval);
+    }
+    ApplyWeatherConfig(config);
 }
